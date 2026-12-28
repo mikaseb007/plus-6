@@ -421,16 +421,22 @@ function nextUp(k) {
   }
   return '';
 }
+const liveToday = () => !!(S.live && S.live.day === todayKey() && S.live.t === 'kraft' && UNITS[S.live.u]);
+/* Hinweis auf ein unterbrochenes Training, wo die Karte des Tages keinen Knopf dafür zeigt. */
+function resumeNote() {
+  return liveToday() ? `<p class="note"><b>Unterbrochenes Training: ${UNIT_NAME[S.live.u]}.</b> <button class="link" data-a="resume">Fortsetzen</button></p>` : '';
+}
 function heroCard(k, w, i, d, p) {
   const doneMeta = min => `<div class="hero-meta"><span class="badge">${CHECK}Erledigt</span><span>${min ? Number(min) + ' min' : ''}</span></div>`;
   if (p.t === 'kraft' && p.done) {
     const u = UNIT_NAME[d.k.u] ? d.k.u : 'A';
     const n = d.k.sets ? Object.keys(d.k.sets).reduce((s, id) => s + (Array.isArray(d.k.sets[id]) ? d.k.sets[id].length : 0), 0) : 0;
     const line = u === 'mini' ? 'Angefangen zählt: Du hast nicht ausgesetzt.' : (n ? n + ' Sätze mitgeschrieben. Jetzt essen.' : 'Als erledigt eingetragen. Jetzt essen.');
-    return `<section class="hero k-kraft">${doneMeta(d.k.min)}<h2>${UNIT_NAME[u]}</h2><p class="hero-note">${line}</p><p class="hero-note next">${nextUp(k)}</p></section>`;
+    const more = u === 'mini' && !liveToday() ? `<div class="two" style="grid-template-columns:1fr"><button class="btn glass" data-a="go" data-u="${unitSeq(w)[Math.min(weekStats(w).kraft, 2)]}">Doch noch die ganze Einheit</button></div>` : '';
+    return `<section class="hero k-kraft">${doneMeta(d.k.min)}<h2>${UNIT_NAME[u]}</h2><p class="hero-note">${line}</p><p class="hero-note next">${nextUp(k)}</p>${more}</section>`;
   }
   if (p.t === 'kraft') {
-    const resume = S.live && S.live.day === k && S.live.t === 'kraft';
+    const resume = liveToday();
     const first = !hasStrength() ? ' Die erste Einheit ist ein Test: leicht starten und Gewichte finden.' : '';
     return `<section class="hero k-kraft"><div class="hero-meta"><span>${p.catchup ? 'Nachholen am Ruhetag' : 'Heute, ' + p.time}</span><span>rund ${p.mins} min</span></div>` +
       `<h2>${UNIT_NAME[p.u]}</h2><div class="thumbs" style="grid-template-columns:repeat(${UNITS[p.u].length},1fr)">${UNITS[p.u].map(tileBtn).join('')}</div>` +
@@ -546,7 +552,7 @@ function vHeute() {
   }
   const i = dow(k), d = rec(k), p = todayPlan(k, w, i, d);
   return head('Heute', longDate(k), `<span class="pill">${w <= 12 ? `Woche ${w} von 12` : 'Woche ' + w}</span>`) +
-    heroCard(k, w, i, d, p) + p.extra + trio(w, d, p) + missedNote(k, d) + (WEEK[i].sunday ? secSonntag(w) : '') + secFirst(w) + secEssen(w, d) + secDehnen(d) + secGewicht(k, w, d) + secStrip(k, w) + secMotivation();
+    heroCard(k, w, i, d, p) + (p.t === 'kraft' && !p.done ? '' : resumeNote()) + p.extra + trio(w, d, p) + missedNote(k, d) + (WEEK[i].sunday ? secSonntag(w) : '') + secFirst(w) + secEssen(w, d) + secDehnen(d) + secGewicht(k, w, d) + secStrip(k, w) + secMotivation();
 }
 
 /* ================= Woche ================= */
@@ -627,7 +633,7 @@ function vTraining() {
   const k = todayKey(), w = Math.max(1, weekNo(k)), st = weekStats(w), due = unitSeq(w)[Math.min(st.kraft, 2)], u = UI.unit || due, iv = intervalsFor(w);
   const segs = [['A', 'Kraft A'], ['B', 'Kraft B'], ['K', 'Kurz'], ['D', 'Dehnen'], ['L', 'Laufen']];
   const subT = {A: `${setsText(w)}, ${rirFor(w)}.`, B: `${setsText(w)}, ${rirFor(w)}.`, K: 'Drei Übungen, je 2 Sätze, 20 Minuten. Zählt als volle Einheit.', D: 'Jeden Abend 10 Minuten.', L: 'Dienstag locker, Samstag Intervalle.'}[u];
-  let h = head('Training', 'Woche ' + w, '', subT) + `<div class="seg">${segs.map(s => `<button data-a="seg" data-u="${s[0]}" aria-pressed="${u === s[0]}">${s[1]}</button>`).join('')}</div>`;
+  let h = head('Training', 'Woche ' + w, '', subT) + resumeNote() + `<div class="seg"${liveToday() ? ' style="margin-top:12px"' : ''}>${segs.map(s => `<button data-a="seg" data-u="${s[0]}" aria-pressed="${u === s[0]}">${s[1]}</button>`).join('')}</div>`;
   if (u === 'A' || u === 'B' || u === 'K') {
     h += `<div class="pad k-kraft" style="padding-top:14px"><button class="btn" data-a="go" data-u="${u}">${UNIT_NAME[u]} starten</button></div>` +
       `<p class="foot">${u === due && u !== 'K' ? 'Als Nächstes dran. ' : ''}Tipp auf eine Übung für Anleitung und Bildreihe.</p>` +
@@ -1119,7 +1125,7 @@ const ACT = {
   },
   go: el => startWorkout(el.dataset.u, false),
   go5: el => startWorkout(el.dataset.u, true),
-  resume: () => { PL = JSON.parse(JSON.stringify(S.live)); audioInit(); wake(); openOv(); drawPL(); },
+  resume: () => { if (!liveToday()) { render(); return; } PL = JSON.parse(JSON.stringify(S.live)); audioInit(); wake(); openOv(); drawPL(); },
   run: el => startRun(el.dataset.kind === 'lauf' ? 'lauf' : 'intervalle'),
   rundone: el => { const kind = el.dataset.kind === 'lauf' ? 'lauf' : 'intervalle'; edit(todayKey(), d => { d.r = {type: kind}; }); render(); toast('Lauf eingetragen'); },
   stretch: () => startStretch(),

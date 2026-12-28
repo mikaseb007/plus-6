@@ -1,6 +1,6 @@
 // Offline-Betrieb: Die Seite kommt frisch aus dem Netz, ohne Netz aus dem Zwischenspeicher.
 // Diese Datei erzeugt build.js, Änderungen gehören dorthin.
-const CACHE = 'plus6-a324b02805';
+const CACHE = 'plus6-3909090017';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', event => {
