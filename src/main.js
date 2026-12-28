@@ -54,7 +54,7 @@ const kindOf = kind => (kind === 'kraft' ? 'k-kraft' : (kind === 'ruhe' ? 'k-deh
 const runName = kind => (kind === 'lauf' ? 'Lauf locker' : 'Intervalle');
 
 /* Notizen zu einzelnen Tagen (zum Beispiel Termine) stehen in der Konfiguration, nicht im Code. */
-function uniOf(k) {
+function dayNote(k) {
   const list = Array.isArray(CFG.notes) ? CFG.notes : [];
   for (const n of list) { if (!n.to || k <= n.to) return (n.days ? n.days[dow(k)] : n.all) || ''; }
   return '';
@@ -353,6 +353,7 @@ function focusKey(el) {
 function render() {
   const view = $('#view');
   $('#tabs').hidden = !S.set;
+  view.classList.toggle('bare', !S.set);
   if (!S.set) { view.innerHTML = vStart(); return; }
   const fn = {heute: vHeute, woche: vWoche, training: vTraining, essen: vEssen, fortschritt: vFortschritt}[UI.tab] || vHeute;
   const fk = focusKey(document.activeElement);
@@ -451,7 +452,7 @@ function heroCard(k, w, i, d, p) {
       `<button class="btn white" data-a="run" data-kind="${p.kind}">Lauf mit Timer starten</button>` +
       `<div class="two" style="grid-template-columns:1fr"><button class="btn glass" data-a="rundone" data-kind="${p.kind}">Ohne Timer abhaken</button></div></section>`;
   }
-  const long = Array.isArray(CFG.long) && uniOf(k) === CFG.long[0] ? CFG.long[1] + ' ' : '';
+  const long = Array.isArray(CFG.long) && dayNote(k) === CFG.long[0] ? CFG.long[1] + ' ' : '';
   const sun = WEEK[i].sunday;
   const note = p.why || long + (sun ? 'Kein Training. Heute zählen die 10 Minuten Dehnen und die drei Sonntagsaufgaben.' : 'Heute zählen nur die 10 Minuten Dehnen.');
   return `<section class="hero k-dehnen"><div class="hero-meta"><span>Heute</span><span>${sun ? 'Sonntag' : 'frei'}</span></div><h2>Ruhetag</h2><p class="hero-note">${d.st ? (sun ? 'Gedehnt hast du schon. Bleiben die Sonntagsaufgaben.' : 'Gedehnt hast du schon. Mehr steht heute nicht an.') : note}</p>` +
@@ -527,7 +528,8 @@ function secFirst(w) {
   const n = FIRST.filter(f => firstDone(f[0])).length;
   if (w > 2 || n === FIRST.length) return '';
   return sec('Startwoche', `${n} von ${FIRST.length} erledigt`, `<div class="group">` +
-    FIRST.map(f => `<button class="row" data-a="first" data-id="${f[0]}" aria-pressed="${firstDone(f[0])}"><span class="tick">${CHECK}</span><span class="rt"><b>${f[1]}</b><small>${f[2]}</small></span><span class="r"></span></button>`).join('') + `</div>`);
+    FIRST.map(f => `<button class="row" data-a="first" data-id="${f[0]}" aria-pressed="${firstDone(f[0])}"><span class="tick">${CHECK}</span><span class="rt"><b>${f[1]}</b><small>${f[2]}</small></span><span class="r"></span></button>`).join('') + `</div>` +
+    (PH.ready && !PH.list.length ? `<div class="pad"><button class="btn soft" data-a="phadd">Startfoto aufnehmen</button></div>` : ''));
 }
 function secMotivation() {
   return sec('Dranbleiben', 'für schwache Tage', `<div class="group">` +
@@ -579,7 +581,7 @@ function vWoche() {
     `<div class="stat k-dehnen"><b>${st.st}/7</b><span>Dehnen</span>${bar(st.st, 7)}</div><div class="stat k-essen"><b>${st.meals}/7</b><span>Essen-Tage</span>${bar(st.meals, 7)}</div></div>`;
   let rows = '', ki = 0;
   keys.forEach((dk, i) => {
-    const base = WEEK[i], r = rec(dk), uni = uniOf(dk), past = dk < tk, state = dk === tk ? 'heute' : '';
+    const base = WEEK[i], r = rec(dk), uni = dayNote(dk), past = dk < tk, state = dk === tk ? 'heute' : '';
     const hd = `${D2[i]} ${shortDate(dk)}`;
     if (base.kind === 'kraft') {
       const u = seq[ki++], on = !!r.k;
@@ -657,7 +659,7 @@ function vTraining() {
 function vEssen() {
   const k = todayKey(), w = Math.max(1, weekNo(k)), d = rec(k), sg = stage(w);
   let h = head('Essen', 'Woche ' + w, `<span class="pill">Stufe ${sg} von 3</span>`, 'Rund 3.000 kcal und mindestens 110 g Eiweiß am Tag, in fünf kleineren Mahlzeiten.');
-  h += secEssen(w, d, 'Heute') + `<p class="foot">${CFG.mealNote || 'An langen Tagen außer Haus: Shake zu Hause, Brötchen einpacken, mittags etwas Warmes oder Vorgekochtes.'} Fällt der Snack in die Trainingszeit, gibt es ihn direkt danach.</p>`;
+  h += secEssen(w, d, 'Heute') + `<p class="foot">${CFG.mealNote || 'An langen Tagen außer Haus: Shake zu Hause, Brötchen oder Laugenstange einpacken, mittags etwas Warmes oder Vorgekochtes.'} Fällt der Snack in die Trainingszeit, gibt es ihn direkt danach.</p>`;
   h += sec('In drei Stufen', '', `<div class="group">` +
     STAGES.map((s, j) => `<div class="row${j + 1 > sg ? ' off' : ''}">${tick(j + 1 <= sg)}<span class="rt"><b>Woche ${j + 1}${j === 2 ? ' und danach' : ''}: ${s.t}</b><small>${s.d}</small></span><span class="r"></span></div>`).join('') + `</div>`);
   h += sec('Rezepte', RZ.length + ' Gerichte', RZ_CATS.map(c => `<p class="foot" style="padding:0 20px 8px;font-weight:700;color:var(--ink)">${c[1]}</p><div class="group" style="margin-bottom:16px">` +
@@ -755,7 +757,7 @@ function vFortschritt() {
   h += sec('Tests', 'alle 4 Wochen', tests);
   const kgRow = (k, label, v) => `<div class="row field"><label class="rt" for="f-${k}"><b>${label}</b></label><input id="f-${k}" type="text" inputmode="decimal" autocomplete="off" value="${v === null ? '' : fmtKg(v)}"><span class="unit">kg</span><button class="btn mini" data-a="setkg" data-k="${k}">Speichern</button></div>`;
   h += sec('Daten', '', `<div class="group">${kgRow('startKg', 'Startgewicht', S.startKg)}${kgRow('goal1', 'Zwischenziel', S.goal1)}${kgRow('goal2', 'Ziel', S.goal2)}` +
-    `<div class="row field" style="grid-template-columns:1fr auto"><label class="rt" for="startdate"><b>Start des Plans</b><small>Zählt ab dem Montag dieser Woche.</small></label><input id="startdate" type="date" value="${S.start}"></div>` +
+    `<div class="row field" style="grid-template-columns:1fr auto"><label class="rt" for="startdate"><b>Start des Plans</b><small>Der Plan beginnt am Montag der gewählten Woche.</small></label><input id="startdate" type="date" value="${S.start}"></div>` +
     `<div class="row plain"><label class="rt" for="sound"><b>Signalton bei Timern</b><small>Nur bei eingeschaltetem Bildschirm und wenn das iPhone nicht stumm ist.</small></label><input class="sw" id="sound" type="checkbox" data-c="sound"${S.sound ? ' checked' : ''}></div>` +
     `<button class="row plain" data-a="backup"><span class="rt"><b>Sicherung kopieren</b><small>Alle Einträge als Text in die Zwischenablage, ohne Fotos.</small></span><span class="chev"></span></button>` +
     `<button class="row plain" data-a="restore"><span class="rt"><b>Sicherung einspielen</b><small>Ersetzt die Einträge auf diesem Gerät.</small></span><span class="chev"></span></button></div>` +
