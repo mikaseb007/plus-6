@@ -15,12 +15,16 @@ self.addEventListener('activate', event => {
   );
 });
 
+const HOME = new URL('./', self.location).pathname;
+
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  // Seitenaufruf: erst das Netz, damit Aktualisierungen ankommen; ohne Netz die gespeicherte Seite.
+  // Aufruf der App selbst: erst das Netz, damit Aktualisierungen ankommen; ohne Netz die gespeicherte Seite.
   if (request.mode === 'navigate') {
+    if (url.pathname !== HOME && url.pathname !== HOME + 'index.html') return; // andere Dateien des Ordners gehen normal ans Netz
     event.respondWith(
       fetch(request)
         .then(response => {
