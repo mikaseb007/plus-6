@@ -252,6 +252,7 @@ const EASY = [
 const FIRST = [
   ['aufbau', 'Hanteln aufbauen, Einheit A leicht durchgehen', 'Gewichte finden, nichts erzwingen.'],
   ['werte', 'Startwerte notieren', 'Gewicht am Morgen, Finger-Boden-Abstand, maximale Liegestütze, das erste Foto.'],
+  ['shake', 'Den Shake ausprobieren', 'Schmeckt er, steht dein Frühstück.'],
   ['essen3', 'Drei Tage aufschreiben, was du isst', 'Damit du siehst, wie weit es bis 3.000 kcal ist.'],
   ['einkauf', 'Einkaufen', 'Die Liste steht unter Essen.'],
   ['kochen', 'Am ersten Sonntag Bolognese vorkochen', 'Acht Portionen, fünf davon ins Gefrierfach.']

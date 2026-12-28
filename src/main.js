@@ -26,21 +26,29 @@ const CHEV_R = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 
 const X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
 /* ================= Zustand und Speicher ================= */
-let S = {v: 1, set: !!(CFG.start && CFG.startKg), start: CFG.start || '', startKg: CFG.startKg || 0, goal1: CFG.goal1 || null, goal2: CFG.goal2 || 0, sound: true, days: {}, tests: [], shop: [], first: [], mts: 0, dirty: [], live: null};
-const UI = {tab: 'heute', week: null, unit: null, stale: false, coach: null};
+let S = {v: 1, set: !!(CFG.start && CFG.startKg), start: CFG.start || '', startKg: CFG.startKg || 0, goal1: CFG.goal1 || null, goal2: CFG.goal2 || 0, test: !!CFG.test, sound: true, days: {}, tests: [], shop: [], first: [], mts: 0, dirty: [], live: null};
+const UI = {tab: 'heute', week: null, unit: null, stale: false, coach: null, onbTest: false, fresh: false};
 const CAN = {sample: false};
 const LS = 'plus6.v1';
 
 const weekNo = k => Math.floor(diffDays(k, S.start) / 7) + 1;
 const weekStartKey = w => addDays(S.start, 7 * (w - 1));
 const weekKeys = w => Array.from({length: 7}, (_, i) => addDays(weekStartKey(w), i));
-const unitSeq = w => (w % 2 ? ['A', 'B', 'A'] : ['B', 'A', 'B']);
-const stage = w => Math.max(1, Math.min(3, w));
-const setsFor = (w, idx) => (w <= 2 ? 2 : (w <= 7 ? 3 : (idx < 2 ? 4 : 3)));
-const setsText = w => (w <= 2 ? '2 Sätze pro Übung' : (w <= 7 ? '3 Sätze pro Übung' : '4 Sätze bei den ersten beiden Übungen, sonst 3'));
-const rirFor = w => (w <= 2 ? '3 bis 4 Wiederholungen Luft' : '1 bis 3 Wiederholungen Luft');
-const intervalsFor = w => (w <= 2 ? {n: 6, fast: 60, slow: 120} : (w <= 7 ? {n: 4, fast: 180, slow: 180} : {n: 4, fast: 240, slow: 180}));
-const phaseOf = w => (w <= 4 ? 'Einstieg' : (w <= 7 ? 'Prüfungen' : (w <= 12 ? 'Aufbau' : 'Weiter')));
+/* Testwoche (S.test): die Woche vor Woche 1, mit der Nummer 0. Beim Training zählt sie mit: tw ist die Trainingswoche,
+   nach der sich Sätze, Intervalle und der Wechsel A/B richten. Zu den zwölf Wochen und zum Essensplan gehört sie nicht. */
+const firstWeek = () => (S.test ? 0 : 1);
+const tw = w => w + (S.test ? 1 : 0);
+const curWeek = () => Math.max(firstWeek(), weekNo(todayKey()));
+const wkName = w => (w === 0 ? 'Testwoche' : 'Woche ' + w);
+/* Abschnitte der zwölf Wochen: Einstieg bis e1, Prüfungen bis e2, dann Aufbau. Mit Testwoche ist der Einstieg eine Woche kürzer. */
+const phases = () => { const e1 = S.test ? 3 : 4; return {e1, e2: e1 + 3, need: S.test ? 7 : 10}; };
+const unitSeq = w => (tw(w) % 2 ? ['A', 'B', 'A'] : ['B', 'A', 'B']);
+const stage = w => Math.max(0, Math.min(3, w));
+const setsFor = (w, idx) => (tw(w) <= 2 ? 2 : (tw(w) <= 7 ? 3 : (idx < 2 ? 4 : 3)));
+const setsText = w => (tw(w) <= 2 ? '2 Sätze pro Übung' : (tw(w) <= 7 ? '3 Sätze pro Übung' : '4 Sätze bei den ersten beiden Übungen, sonst 3'));
+const rirFor = w => (tw(w) <= 2 ? '3 bis 4 Wiederholungen Luft' : '1 bis 3 Wiederholungen Luft');
+const intervalsFor = w => (tw(w) <= 2 ? {n: 6, fast: 60, slow: 120} : (tw(w) <= 7 ? {n: 4, fast: 180, slow: 180} : {n: 4, fast: 240, slow: 180}));
+const phaseOf = w => (w === 0 ? 'Testwoche' : (w <= phases().e1 ? 'Einstieg' : (w <= phases().e2 ? 'Prüfungen' : (w <= 12 ? 'Aufbau' : 'Weiter'))));
 const rec = k => S.days[k] || {};
 const round1 = v => Math.round(v * 10) / 10;
 const okKg = v => typeof v === 'number' && v > 20 && v < 300;
@@ -62,7 +70,7 @@ function dayNote(k) {
 
 function runSegs(kind, w) {
   if (kind === 'lauf') {
-    if (w > 2) return [['Locker laufen', 1500, 1]];
+    if (tw(w) > 2) return [['Locker laufen', 1500, 1]];
     const a = [];
     for (let j = 0; j < 5; j++) a.push(['Laufen', 240, 1], ['Gehen', 60, 0]);
     return a;
@@ -77,14 +85,14 @@ const runMins = (kind, w) => Math.round(runSegs(kind, w).reduce((s, x) => s + x[
 function weekStats(w) {
   let kraft = 0, mini = 0, lauf = 0, st = 0, meals = 0;
   const kgs = [], types = [];
-  const need = MEALS.filter(m => m.from <= stage(w)).map(m => m.id);
+  const sg = stage(w), need = MEALS.filter(m => m.from <= sg).map(m => m.id);
   for (const k of weekKeys(w)) {
     const d = S.days[k];
     if (!d) continue;
     if (d.k) { if (d.k.u === 'mini') mini++; else kraft++; }
     if (d.r) { lauf++; types.push(d.r.type); }
     if (d.st) st++;
-    if (Array.isArray(d.m) && need.every(id => d.m.includes(id))) meals++;
+    if (sg > 0 && Array.isArray(d.m) && need.every(id => d.m.includes(id))) meals++;
     if (typeof d.kg === 'number') kgs.push(d.kg);
   }
   return {kraft, mini, lauf, st, meals, types, n: kgs.length, kg: kgs.length ? kgs.reduce((a, b) => a + b, 0) / kgs.length : null};
@@ -198,6 +206,7 @@ const Store = {
     if (id === 'meta') {
       if (ts <= (S.mts || 0)) return false;
       if (isKey(data.start)) S.start = data.start;
+      if (typeof data.test === 'boolean') S.test = data.test;
       if (okKg(data.startKg)) S.startKg = data.startKg;
       if (okKg(data.goal2)) { S.goal2 = data.goal2; S.goal1 = okKg(data.goal1) ? data.goal1 : null; }
       if (isKey(S.start) && S.startKg > 0) { S.set = true; fixGoals(); }
@@ -215,7 +224,7 @@ const Store = {
     return true;
   },
   payload(id) {
-    if (id === 'meta') return {start: S.start, startKg: S.startKg, goal1: S.goal1, goal2: S.goal2, sound: S.sound, tests: S.tests, shop: S.shop, first: S.first, ts: S.mts};
+    if (id === 'meta') return {start: S.start, test: !!S.test, startKg: S.startKg, goal1: S.goal1, goal2: S.goal2, sound: S.sound, tests: S.tests, shop: S.shop, first: S.first, ts: S.mts};
     const d = S.days[id.slice(2)];
     return d ? JSON.parse(JSON.stringify(d)) : null;
   },
@@ -377,6 +386,7 @@ function softRender() {
 function installed() {
   try { return navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; }
 }
+const onbModeText = () => (UI.onbTest ? 'Testwoche: Training nach Plan, Essen so gut es schon geht. Woche 1 von 12 beginnt am nächsten Montag.' : 'Diese Woche zählt schon als Woche 1 von 12.');
 function vStart() {
   const hint = CFG.standalone && !installed()
     ? `<p class="note"><b>Erst zum Home-Bildschirm hinzufügen.</b> In Safari: Teilen, dann „Zum Home-Bildschirm“. Richte die App danach dort ein, denn Einträge aus dem Browser wandern nicht mit.</p>` : '';
@@ -385,6 +395,9 @@ function vStart() {
     `<div class="ask"><label for="onb-kg">Wie viel wiegst du heute?</label><div class="inrow"><input id="onb-kg" type="text" inputmode="decimal" autocomplete="off" placeholder="70,0"><span class="unit">kg</span></div>` +
     `<label for="onb-goal">Wie viel willst du wiegen?</label><div class="inrow"><input id="onb-goal" type="text" inputmode="decimal" autocomplete="off" placeholder="76,0"><span class="unit">kg</span></div>` +
     `<p class="hint">Ohne Angabe gilt: plus 6 kg.</p>` +
+    `<label id="onb-mode-l">Wann beginnt Woche 1?</label><div class="seg" role="group" aria-labelledby="onb-mode-l">` +
+    `<button type="button" data-a="onbmode" data-v="0" aria-pressed="${!UI.onbTest}">Diese Woche</button><button type="button" data-a="onbmode" data-v="1" aria-pressed="${!!UI.onbTest}">Erst Testwoche</button></div>` +
+    `<p class="hint" id="onb-mode-h">${onbModeText()}</p>` +
     `<button class="btn" data-a="onb">Los geht’s</button></div>` +
     `<button class="btn ghost" data-a="restore" style="margin-top:10px">Ich habe eine Sicherung</button></div>`;
 }
@@ -451,7 +464,7 @@ function heroCard(k, w, i, d, p) {
   if (p.t === 'run') {
     const iv = intervalsFor(w), segs = runSegs(p.kind, w);
     const note = p.kind === 'lauf'
-      ? (w <= 2 ? 'Fünf Runden: 4 Minuten laufen, 1 Minute gehen.' : '25 Minuten am Stück.') + ' Tempo so, dass du in ganzen Sätzen sprechen kannst.'
+      ? (tw(w) <= 2 ? 'Fünf Runden: 4 Minuten laufen, 1 Minute gehen.' : '25 Minuten am Stück.') + ' Tempo so, dass du in ganzen Sätzen sprechen kannst.'
       : `10 Minuten einlaufen, ${iv.n} × ${iv.fast / 60} min zügig mit ${iv.slow / 60} min Trabpause, 5 Minuten auslaufen. Zügig heißt: nur noch einzelne Wörter.`;
     return `<section class="hero k-lauf"><div class="hero-meta"><span>${p.catchup ? 'Nachholen am Ruhetag' : 'Heute, ' + p.time}</span><span>${runMins(p.kind, w)} min</span></div>` +
       `<h2>${runName(p.kind)}</h2>${trackHtml(segs, -1)}<p class="hero-note">${note} Danach gibt es einen Kakao und eine Banane extra.</p>` +
@@ -465,36 +478,40 @@ function heroCard(k, w, i, d, p) {
     (d.st ? '' : `<button class="btn white" data-a="stretch">Dehnen starten</button>`) + `</section>`;
 }
 function trio(w, d, p) {
-  const eaten = Array.isArray(d.m) ? d.m : [], need = MEALS.filter(m => m.from <= stage(w));
+  const eaten = Array.isArray(d.m) ? d.m : [], sg = stage(w), need = sg ? MEALS.filter(m => m.from <= sg) : MEALS;
   const got = need.filter(m => eaten.includes(m.id)).length;
   const kind = p.t === 'run' ? 'k-lauf' : 'k-kraft';
   const tr = p.t === 'ruhe' ? ['frei', 0] : (p.done ? ['erledigt', 1] : ['offen', 0]);
   return `<div class="trio"><div class="t3 ${kind}">${ring(tr[1])}<div><b>Training</b><span>${tr[0]}</span></div></div>` +
-    `<div class="t3 k-essen">${ring(got / need.length)}<div><b>Essen</b><span>${got} von ${need.length}</span></div></div>` +
+    `<div class="t3 k-essen">${ring(got / need.length)}<div><b>Essen</b><span>${sg ? got + ' von ' + need.length : (got ? got + ' abgehakt' : 'ohne Soll')}</span></div></div>` +
     `<div class="t3 k-dehnen">${ring(d.st ? 1 : 0)}<div><b>Dehnen</b><span>${d.st ? 'erledigt' : 'offen'}</span></div></div></div>`;
 }
 function missedNote(k, d) {
   const y = addDays(k, -1);
-  if (weekNo(y) < 1 || d.k || d.r) return '';
+  if (weekNo(k) === 0 || weekNo(y) < firstWeek() || d.k || d.r) return '';
   const yr = rec(y);
   if (WEEK[dow(y)].kind === 'ruhe' || yr.k || yr.r) return '';
   return `<p class="note warn"><b>Gestern ist die Einheit ausgefallen.</b> Heute zählt doppelt: nie zweimal hintereinander aussetzen.</p>`;
 }
 function secEssen(w, d, title) {
-  const eaten = Array.isArray(d.m) ? d.m : [];
-  const need = MEALS.filter(m => m.from <= stage(w));
+  const eaten = Array.isArray(d.m) ? d.m : [], sg = stage(w);
+  const need = MEALS.filter(m => m.from <= sg);
   const got = MEALS.filter(m => eaten.includes(m.id));
   const kcal = got.reduce((s, m) => s + m.kcal, 0), p = got.reduce((s, m) => s + m.p, 0);
   const goalK = need.reduce((s, m) => s + m.kcal, 0), goalP = need.reduce((s, m) => s + m.p, 0);
   const rows = MEALS.map(m => {
-    const on = eaten.includes(m.id), later = m.from > stage(w);
+    const on = eaten.includes(m.id), later = sg > 0 && m.from > sg;
     return `<button class="row${later && !on ? ' off' : ''}" data-a="meal" data-id="${m.id}" aria-pressed="${on}"><span class="tick">${CHECK}</span>` +
       `<span class="rt"><b>${m.t} ${m.n}</b><small>${later ? `Ab Woche ${m.from}: ` : ''}${m.d}</small></span><span class="r num">${m.kcal} kcal<br>${m.p} g</span></button>`;
   }).join('');
+  if (sg === 0) {
+    return sec(title || 'Essen', 'Testwoche, noch ohne Soll',
+      `<p class="foot" style="padding-top:0;padding-bottom:10px">Probier aus, was schon geht, zum Beispiel den Shake. Der Essensplan gilt ab ${dayMonth(S.start)}.${got.length ? ` Abgehakt: ${nf0.format(kcal)} kcal und ${p} g Eiweiß.` : ''}</p><div class="group">${rows}</div>`);
+  }
   return sec(title || 'Essen', `${need.filter(m => eaten.includes(m.id)).length} von ${need.length} Mahlzeiten`,
     `<div class="meter"><i style="width:${Math.min(100, Math.round(kcal / goalK * 100))}%"></i></div>` +
     `<p class="foot num" style="padding-bottom:10px">${nf0.format(kcal)} von ${nf0.format(goalK)} kcal, ${p} von ${goalP} g Eiweiß` +
-    (stage(w) < 3 ? `. Stufe ${stage(w)} von 3: Ab Woche 3 sind es rund 3.000 kcal.` : '') + `</p><div class="group">${rows}</div>`);
+    (sg < 3 ? `. Stufe ${sg} von 3: Ab Woche 3 sind es rund 3.000 kcal.` : '') + `</p><div class="group">${rows}</div>`);
 }
 function secDehnen(d) {
   return sec('Dehnen', '10 Minuten, 5 Positionen', `<div class="group"><button class="row" data-a="sttoggle" aria-pressed="${!!d.st}"><span class="tick">${CHECK}</span>` +
@@ -518,7 +535,7 @@ function secStrip(k, w) {
     const s = dayState(dk, k), r = rec(dk), kind = r.k ? 'k-kraft' : (r.r ? 'k-lauf' : kindOf(WEEK[i].kind));
     return `<div class="day${dk === k ? ' now' : ''}"><span>${D2[i]}</span><span class="dot ${s} ${s === 'rest' ? '' : kind}">${s === 'done' ? CHECK : (s === 'miss' ? CROSS : '')}</span></div>`;
   }).join('');
-  return sec('Woche ' + w, `<a href="#woche">Details</a>`, `<div class="strip">${cells}</div>` +
+  return sec(wkName(w), `<a href="#woche">Details</a>`, `<div class="strip">${cells}</div>` +
     `<p class="foot"><span style="color:var(--kraft-t);font-weight:700">Kraft</span> am Montag, Mittwoch und Freitag, <span style="color:var(--lauf-t);font-weight:700">Laufen</span> am Dienstag und Samstag.</p>`);
 }
 function secSonntag(w) {
@@ -532,10 +549,11 @@ function secSonntag(w) {
 const firstDone = id => S.first.includes(id) || (id === 'aufbau' && hasStrength());
 function secFirst(w) {
   const n = FIRST.filter(f => firstDone(f[0])).length;
-  if (w > 2 || n === FIRST.length) return '';
-  return sec('Startwoche', `${n} von ${FIRST.length} erledigt`, `<div class="group">` +
+  if (tw(w) > 2 || n === FIRST.length) return '';
+  return sec(w === 0 ? 'Aufgaben' : 'Startwoche', `${n} von ${FIRST.length} erledigt`, `<div class="group">` +
     FIRST.map(f => `<button class="row" data-a="first" data-id="${f[0]}" aria-pressed="${firstDone(f[0])}"><span class="tick">${CHECK}</span><span class="rt"><b>${f[1]}</b><small>${f[2]}</small></span><span class="r"></span></button>`).join('') + `</div>` +
-    (PH.ready && !PH.list.length ? `<div class="pad"><button class="btn soft" data-a="phadd">Startfoto aufnehmen</button></div>` : ''));
+    (PH.ready && !PH.list.length ? `<div class="pad"><button class="btn soft" data-a="phadd">Startfoto aufnehmen</button></div>` : '') +
+    (!S.test && w === 1 ? `<div class="pad"><button class="btn ghost" data-a="testweek">Diese Woche nur als Testwoche zählen</button></div>` : ''));
 }
 function secMotivation() {
   return sec('Dranbleiben', 'für schwache Tage', `<div class="group">` +
@@ -544,32 +562,37 @@ function secMotivation() {
     (CFG.planUrl ? `<a class="row plain" href="${esc(CFG.planUrl)}" target="_blank" rel="noopener noreferrer"><span class="rt"><b>Der ganze Plan</b><small>Mit Begründungen und Quellen</small></span><span class="chev"></span></a>` : '') + `</div>`);
 }
 function vHeute() {
-  const k = todayKey(), w = weekNo(k);
-  if (w < 1) {
+  const k = todayKey(), w = weekNo(k), fw = firstWeek();
+  if (w < fw) {
+    const begin = weekStartKey(fw), days = diffDays(begin, k);
     return head('Heute', longDate(k), `<span class="pill">Vor dem Start</span>`) +
-      `<section class="hero k-kraft"><div class="hero-meta"><span>Noch ${diffDays(S.start, k)} Tage</span><span></span></div><h2>Start am ${dayMonth(S.start)}</h2>` +
-      `<p class="hero-note">Bis dahin: Hanteln aufbauen, einkaufen, Startgewicht notieren.</p><button class="btn white" data-a="startnow">Diese Woche schon anfangen</button></section>` + secMotivation();
+      `<section class="hero k-kraft"><div class="hero-meta"><span>Noch ${days} ${days === 1 ? 'Tag' : 'Tage'}</span><span></span></div><h2>Start am ${dayMonth(begin)}</h2>` +
+      `<p class="hero-note">Bis dahin: Hanteln aufbauen, einkaufen, Startgewicht notieren.</p><button class="btn white" data-a="startnow">Diese Woche schon anfangen</button>` +
+      (!S.test && w === 0 ? `<div class="two" style="grid-template-columns:1fr"><button class="btn glass" data-a="testweek">Diese Woche als Testwoche nutzen</button></div>` : '') + `</section>` + secMotivation();
   }
   const i = dow(k), d = rec(k), p = todayPlan(k, w, i, d);
-  return head('Heute', longDate(k), `<span class="pill">${w <= 12 ? `Woche ${w} von 12` : 'Woche ' + w}</span>`) +
-    heroCard(k, w, i, d, p) + (p.t === 'kraft' && !p.done ? '' : resumeNote()) + p.extra + trio(w, d, p) + missedNote(k, d) + (WEEK[i].sunday ? secSonntag(w) : '') + secFirst(w) + secEssen(w, d) + secDehnen(d) + secGewicht(k, w, d) + secStrip(k, w) + secMotivation();
+  const pill = w === 0 ? 'Testwoche' : (w <= 12 ? `Woche ${w} von 12` : 'Woche ' + w);
+  const testNote = w === 0 ? `<p class="note"><b>Testwoche.</b> Training wie geplant, Essen so gut es schon geht. Woche 1 von 12 beginnt am ${longDate(S.start)}.</p>` : '';
+  return head('Heute', longDate(k), `<span class="pill">${pill}</span>`) +
+    heroCard(k, w, i, d, p) + (p.t === 'kraft' && !p.done ? '' : resumeNote()) + p.extra + trio(w, d, p) + testNote + missedNote(k, d) + (WEEK[i].sunday ? secSonntag(w) : '') + secFirst(w) + secEssen(w, d) + secDehnen(d) + secGewicht(k, w, d) + secStrip(k, w) + secMotivation();
 }
 
 /* ================= Woche ================= */
 function verdict(w) {
-  const st = weekStats(w), out = [], cw = weekNo(todayKey());
+  const st = weekStats(w), out = [], cw = weekNo(todayKey()), fw = firstWeek();
   if (w > cw) return ['Diese Woche hat noch nicht begonnen.'];
   out.push(st.kraft >= 3 && st.lauf >= 2 ? 'Alle fünf Einheiten geschafft.' : `${w === cw ? 'Bisher ' : ''}${st.kraft} von 3 Krafteinheiten und ${st.lauf} von 2 Läufen.`);
   if (st.mini) out.push(`Dazu ${st.mini} Mal nur angefangen: nicht ausgesetzt.`);
-  if (st.kg === null) { out.push('Noch kein Gewicht eingetragen. Wieg dich an mindestens 3 Tagen morgens.'); return out; }
+  if (w === 0) out.push(`Die Testwoche zählt noch nicht zu den zwölf Wochen. Was du jetzt schaffst, ist ein Vorsprung für den Start am ${dayMonth(S.start)}.`);
+  if (st.kg === null) { out.push(w === 0 ? 'Noch kein Gewicht eingetragen. Die Morgenwerte dieser Woche ergeben deinen Ausgangswert.' : 'Noch kein Gewicht eingetragen. Wieg dich an mindestens 3 Tagen morgens.'); return out; }
   if (st.n < 3) out.push('Für ein belastbares Wochenmittel an mindestens 3 Tagen wiegen.');
-  const prev = w > 1 ? weekStats(w - 1).kg : null;
-  if (w === 1) out.push(`Wochenmittel ${fmtKg(st.kg)} kg. Das ist dein Ausgangswert, verglichen wird ab Woche 2.`);
+  const prev = w > fw ? weekStats(w - 1).kg : null;
+  if (w === fw) out.push(`Wochenmittel ${fmtKg(st.kg)} kg. Das ist dein Ausgangswert, verglichen wird ab Woche ${w + 1}.`);
   else if (prev === null) out.push(`Wochenmittel ${fmtKg(st.kg)} kg. Für den Vergleich fehlt das Gewicht der Vorwoche.`);
   else {
     const diff = st.kg - prev, txt = (diff >= 0 ? 'plus ' : 'minus ') + Math.round(Math.abs(diff) * 1000) + ' g';
     if (diff < 0.15) {
-      const pp = w > 2 ? weekStats(w - 2).kg : null;
+      const pp = w - 2 >= fw ? weekStats(w - 2).kg : null;
       const twice = pp !== null && prev - pp < 0.15;
       out.push(`Wochenmittel ${fmtKg(st.kg)} kg, ${txt} zur Vorwoche. ` + (twice ? 'Zwei Wochen zu langsam: Ab morgen kommt ein Snack dazu.' : 'Zu langsam. Bleibt es nächste Woche so, kommt ein Snack dazu.'));
     } else if (diff > 0.35) out.push(`Wochenmittel ${fmtKg(st.kg)} kg, ${txt} zur Vorwoche. Zu schnell: einen Snack streichen.`);
@@ -578,13 +601,13 @@ function verdict(w) {
   return out;
 }
 function vWoche() {
-  const tk = todayKey(), cw = Math.max(1, weekNo(tk)), w = UI.week || cw, keys = weekKeys(w), st = weekStats(w), seq = unitSeq(w), iv = intervalsFor(w);
+  const tk = todayKey(), cw = curWeek(), w = UI.week === null ? cw : UI.week, keys = weekKeys(w), st = weekStats(w), seq = unitSeq(w), iv = intervalsFor(w);
   const bar = (v, of) => `<i><u style="width:${Math.min(100, Math.round(v / of * 100))}%"></u></i>`;
-  let h = head('Woche ' + w, `${shortDate(keys[0])} bis ${shortDate(keys[6])}, ${phaseOf(w)}`,
-    `<div class="nav2"><button data-a="wk" data-d="-1" aria-label="Vorige Woche"${w <= 1 ? ' disabled' : ''}>${CHEV_L}</button><button data-a="wk" data-d="1" aria-label="Nächste Woche">${CHEV_R}</button></div>`,
-    `${setsText(w)} mit ${rirFor(w)}. Samstag ${iv.n} × ${iv.fast / 60} min zügig. Essen: Stufe ${stage(w)}.`);
+  let h = head(wkName(w), `${shortDate(keys[0])} bis ${shortDate(keys[6])}${w === 0 ? '' : ', ' + phaseOf(w)}`,
+    `<div class="nav2"><button data-a="wk" data-d="-1" aria-label="Vorige Woche"${w <= firstWeek() ? ' disabled' : ''}>${CHEV_L}</button><button data-a="wk" data-d="1" aria-label="Nächste Woche">${CHEV_R}</button></div>`,
+    `${setsText(w)} mit ${rirFor(w)}. Samstag ${iv.n} × ${iv.fast / 60} min zügig. Essen: ${stage(w) ? 'Stufe ' + stage(w) : 'noch ohne Soll'}.`);
   h += `<div class="stats" style="margin-top:16px"><div class="stat k-kraft"><b>${st.kraft}/3</b><span>Kraft</span>${bar(st.kraft, 3)}</div><div class="stat k-lauf"><b>${st.lauf}/2</b><span>Läufe</span>${bar(st.lauf, 2)}</div>` +
-    `<div class="stat k-dehnen"><b>${st.st}/7</b><span>Dehnen</span>${bar(st.st, 7)}</div><div class="stat k-essen"><b>${st.meals}/7</b><span>Essen-Tage</span>${bar(st.meals, 7)}</div></div>`;
+    `<div class="stat k-dehnen"><b>${st.st}/7</b><span>Dehnen</span>${bar(st.st, 7)}</div>${w === 0 ? `<div class="stat"><b>${st.n}/7</b><span>Wiege-Tage</span>${bar(st.n, 7)}</div>` : `<div class="stat k-essen"><b>${st.meals}/7</b><span>Essen-Tage</span>${bar(st.meals, 7)}</div>`}</div>`;
   let rows = '', ki = 0;
   keys.forEach((dk, i) => {
     const base = WEEK[i], r = rec(dk), uni = dayNote(dk), past = dk < tk, state = dk === tk ? 'heute' : '';
@@ -612,7 +635,7 @@ function vWoche() {
       : (w === cw ? `<button class="row" data-a="phadd">${tick(false)}<span class="rt"><b>Wochenfoto</b><small>Fehlt noch. Gleicher Ort, gleiches Licht, gleiche Haltung.</small></span><span class="chev"></span></button>`
         : `<div class="row off">${tick(false)}<span class="rt"><b>Wochenfoto</b><small>In dieser Woche gab es keins.</small></span><span class="r"></span></div>`)) + `</div>`;
   }
-  if (w === 1 && st.n >= 3 && Math.abs(st.kg - S.startKg) >= 0.25) {
+  if (w === firstWeek() && st.n >= 3 && Math.abs(st.kg - S.startKg) >= 0.25) {
     check += `<div class="pad"><button class="btn soft" data-a="adopt">Als Startgewicht übernehmen</button></div>` +
       `<p class="foot">Dein Startgewicht steht auf ${fmtKg(S.startKg)} kg. Das Mittel deiner Morgenwerte (${fmtKg(st.kg)} kg) ist der genauere Ausgangswert.</p>`;
   }
@@ -630,10 +653,10 @@ function exRow(id, w, idx, kurz) {
     `<small class="num">${last ? 'Zuletzt: ' + setsLine(id, last) : ex.mus}</small></span><span class="chev"></span></button>`;
 }
 function vTraining() {
-  const k = todayKey(), w = Math.max(1, weekNo(k)), st = weekStats(w), due = unitSeq(w)[Math.min(st.kraft, 2)], u = UI.unit || due, iv = intervalsFor(w);
+  const k = todayKey(), w = curWeek(), st = weekStats(w), due = unitSeq(w)[Math.min(st.kraft, 2)], u = UI.unit || due, iv = intervalsFor(w);
   const segs = [['A', 'Kraft A'], ['B', 'Kraft B'], ['K', 'Kurz'], ['D', 'Dehnen'], ['L', 'Laufen']];
   const subT = {A: `${setsText(w)}, ${rirFor(w)}.`, B: `${setsText(w)}, ${rirFor(w)}.`, K: 'Drei Übungen, je 2 Sätze, 20 Minuten. Zählt als volle Einheit.', D: 'Jeden Abend 10 Minuten.', L: 'Dienstag locker, Samstag Intervalle.'}[u];
-  let h = head('Training', 'Woche ' + w, '', subT) + resumeNote() + `<div class="seg"${liveToday() ? ' style="margin-top:12px"' : ''}>${segs.map(s => `<button data-a="seg" data-u="${s[0]}" aria-pressed="${u === s[0]}">${s[1]}</button>`).join('')}</div>`;
+  let h = head('Training', wkName(w), '', subT) + resumeNote() + `<div class="seg"${liveToday() ? ' style="margin-top:12px"' : ''}>${segs.map(s => `<button data-a="seg" data-u="${s[0]}" aria-pressed="${u === s[0]}">${s[1]}</button>`).join('')}</div>`;
   if (u === 'A' || u === 'B' || u === 'K') {
     h += `<div class="pad k-kraft" style="padding-top:14px"><button class="btn" data-a="go" data-u="${u}">${UNIT_NAME[u]} starten</button></div>` +
       `<p class="foot">${u === due && u !== 'K' ? 'Als Nächstes dran. ' : ''}Tipp auf eine Übung für Anleitung und Bildreihe.</p>` +
@@ -651,7 +674,7 @@ function vTraining() {
     const a = runSegs('lauf', w), b = runSegs('intervalle', w);
     const card = (title, text, segs2, kind) => `<div class="group k-lauf" style="padding:16px"><h2 style="font:800 22px/1.1 var(--display)">${title}</h2><p style="color:var(--ink2);font-size:15px;margin:6px 0 14px">${text}</p>` +
       `${trackHtml(segs2, -1)}<button class="btn" style="margin-top:14px" data-a="run" data-kind="${kind}">${kind === 'lauf' ? 'Lauf' : 'Intervalle'} starten, ${runMins(kind, w)} min</button></div>`;
-    h += `<div style="margin-top:14px">` + card('Dienstag: Lauf locker', (w <= 2 ? 'Fünf Runden: 4 Minuten laufen, 1 Minute gehen.' : '25 Minuten am Stück.') + ' Tempo so, dass du in ganzen Sätzen sprechen kannst.', a, 'lauf') +
+    h += `<div style="margin-top:14px">` + card('Dienstag: Lauf locker', (tw(w) <= 2 ? 'Fünf Runden: 4 Minuten laufen, 1 Minute gehen.' : '25 Minuten am Stück.') + ' Tempo so, dass du in ganzen Sätzen sprechen kannst.', a, 'lauf') +
       card('Samstag: Intervalle', `10 Minuten einlaufen, ${iv.n} × ${iv.fast / 60} min zügig mit ${iv.slow / 60} min Trabpause, 5 Minuten auslaufen.`, b, 'intervalle') + `</div>` +
       sec('Gut zu wissen', '', `<div class="group"><div class="row plain"><span class="rt"><b>Zügig</b><small>Du kannst nur noch einzelne Wörter sagen.</small></span></div>` +
         `<div class="row plain"><span class="rt"><b>Extra essen</b><small>Nach jedem Lauf gibt es einen Kakao und eine Banane zusätzlich.</small></span></div>` +
@@ -663,8 +686,8 @@ function vTraining() {
 
 /* ================= Essen ================= */
 function vEssen() {
-  const k = todayKey(), w = Math.max(1, weekNo(k)), d = rec(k), sg = stage(w);
-  let h = head('Essen', 'Woche ' + w, `<span class="pill">Stufe ${sg} von 3</span>`, 'Rund 3.000 kcal und mindestens 110 g Eiweiß am Tag, in fünf kleineren Mahlzeiten.');
+  const k = todayKey(), w = curWeek(), d = rec(k), sg = stage(w);
+  let h = head('Essen', wkName(w), `<span class="pill">${sg ? 'Stufe ' + sg + ' von 3' : 'ohne Soll'}</span>`, 'Rund 3.000 kcal und mindestens 110 g Eiweiß am Tag, in fünf kleineren Mahlzeiten.');
   h += secEssen(w, d, 'Heute') + `<p class="foot">${CFG.mealNote || 'An langen Tagen außer Haus: Shake zu Hause, Brötchen oder Laugenstange einpacken, mittags etwas Warmes oder Vorgekochtes.'} Fällt der Snack in die Trainingszeit, gibt es ihn direkt danach.</p>`;
   h += sec('In drei Stufen', '', `<div class="group">` +
     STAGES.map((s, j) => `<div class="row${j + 1 > sg ? ' off' : ''}">${tick(j + 1 <= sg)}<span class="rt"><b>Woche ${j + 1}${j === 2 ? ' und danach' : ''}: ${s.t}</b><small>${s.d}</small></span><span class="r"></span></div>`).join('') + `</div>`);
@@ -706,25 +729,26 @@ function chartSvg(cw) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewicht pro Woche im Zielkorridor">${g}</svg>`;
 }
 function milestones(cw) {
-  const end = n => dayMonth(addDays(S.start, 7 * n - 1));
+  const end = n => dayMonth(addDays(S.start, 7 * n - 1)), {e1, e2, need} = phases();
   let k14 = 0, w57 = 0, inC = 0, nC = 0;
-  for (let w = 1; w <= 4; w++) k14 += weekStats(w).kraft;
-  for (let w = 5; w <= 7; w++) { const x = weekStats(w); if (x.kraft + x.lauf >= 2) w57++; }
-  for (let w = 8; w <= Math.min(cw, 12); w++) {
+  for (let w = 1; w <= e1; w++) k14 += weekStats(w).kraft;
+  for (let w = e1 + 1; w <= e2; w++) { const x = weekStats(w); if (x.kraft + x.lauf >= 2) w57++; }
+  for (let w = e2 + 1; w <= Math.min(cw, 12); w++) {
     const a = weekStats(w).kg, b = weekStats(w - 1).kg;
     if (a === null || b === null) continue;
     nC++; if (a - b >= 0.15 && a - b <= 0.35) inC++;
   }
   const rows = [
-    ['Einstieg, Wochen 1–4', end(4), 'Voller Wochenplan, erst 2, dann 3 Sätze. Prüfstein: 10 von 12 Krafteinheiten.', k14 + ' von 10', k14 >= 10, 1],
-    ['Prüfungen, Wochen 5–7', end(7), 'Kurzprogramm erlaubt. Prüfstein: jede Woche mindestens 2 Einheiten.', cw >= 5 ? w57 + ' von 3' : '', w57 >= 3, 5],
-    ['Aufbau, Wochen 8–12', end(12), '3–4 Sätze, Intervalle 4 × 4 Minuten. Prüfstein: Wochenmittel im Korridor.', nC ? inC + ' von ' + nC : '', nC >= 3 && inC === nC, 8]
+    [`Einstieg, Wochen 1–${e1}`, end(e1), `Voller Wochenplan, erst 2, dann 3 Sätze. Prüfstein: ${need} von ${e1 * 3} Krafteinheiten.`, k14 + ' von ' + need, k14 >= need, 1],
+    [`Prüfungen, Wochen ${e1 + 1}–${e2}`, end(e2), 'Kurzprogramm erlaubt. Prüfstein: jede Woche mindestens 2 Einheiten.', cw >= e1 + 1 ? w57 + ' von 3' : '', w57 >= 3, e1 + 1],
+    [`Aufbau, Wochen ${e2 + 1}–12`, end(12), '3–4 Sätze, Intervalle 4 × 4 Minuten. Prüfstein: Wochenmittel im Korridor.', nC ? inC + ' von ' + nC : '', nC >= 3 && inC === nC, e2 + 1]
   ];
+  if (S.test) rows.unshift(['Testwoche', end(0), 'Übungen und Gewichte finden, einkaufen, vorkochen. Zählt noch nicht.', '', cw > 0, 0]);
   return rows.map(r => `<div class="row${cw < r[5] ? ' off' : ''}">${tick(r[4])}<span class="rt"><b>${r[0]}</b><small>Bis ${r[1]}. ${r[2]}</small></span><span class="r num">${r[3]}</span></div>`).join('');
 }
 function secFotos(cw) {
   if (!PH.ready) return sec('Fotos', 'eins pro Woche', `<p class="note" style="margin-top:0">Auf diesem Gerät lassen sich gerade keine Fotos speichern.</p>`);
-  const L = PH.list, wk = id => 'Woche ' + Math.max(1, weekNo(id));
+  const L = PH.list, wk = id => wkName(Math.max(firstWeek(), weekNo(id)));
   let b = '';
   if (L.length >= 2) {
     const a = L[0], z = L[L.length - 1];
@@ -736,23 +760,23 @@ function secFotos(cw) {
   return sec('Fotos', L.length ? L.length + (L.length === 1 ? ' Foto' : ' Fotos') : 'eins pro Woche', b);
 }
 function vFortschritt() {
-  const k = todayKey(), cw = Math.max(1, weekNo(k));
+  const k = todayKey(), cw = curWeek(), begin = weekStartKey(firstWeek());
   let kraft = 0, lauf = 0, st = 0, full = 0, cur = null, curW = 0;
   Object.keys(S.days).forEach(x => { const d = S.days[x]; if (d.k && d.k.u !== 'mini') kraft++; if (d.r) lauf++; if (d.st) st++; });
-  for (let w = 1; w <= cw; w++) { const s = weekStats(w); if (s.kraft >= 3 && s.lauf >= 2) full++; if (s.kg !== null) { cur = s.kg; curW = w; } }
+  for (let w = firstWeek(); w <= cw; w++) { const s = weekStats(w); if (s.kraft >= 3 && s.lauf >= 2) full++; if (s.kg !== null) { cur = s.kg; curW = w; } }
   const delta = cur === null ? 0 : cur - S.startKg, sign = delta < -0.04 ? '−' : '+';
   const span = Math.max(0.5, S.goal2 - S.startKg), pos = v => Math.max(0, Math.min(100, (v - S.startKg) / span * 100));
   const left = cur === null ? '' : (cur >= S.goal2 ? ' Ziel erreicht.' : ` Noch ${fmtKg(S.goal2 - cur)} kg bis ${fmtG(S.goal2)} kg.`);
-  let h = head('Fortschritt', 'seit ' + dayMonth(S.start), `<span class="pill">Woche ${cw}</span>`);
+  let h = head('Fortschritt', 'seit ' + dayMonth(begin), `<span class="pill">${wkName(cw)}</span>`);
   h += `<section class="plus"><div class="plus-n">${sign}${fmtKg(Math.abs(delta))}<small>kg</small></div>` +
-    `<p>${cur === null ? 'Noch kein Gewicht eingetragen. Start: ' + fmtKg(S.startKg) + ' kg.' : `Start ${fmtKg(S.startKg)} kg, Wochenmittel in Woche ${curW}: ${fmtKg(cur)} kg.`}${left}</p>` +
+    `<p>${cur === null ? 'Noch kein Gewicht eingetragen. Start: ' + fmtKg(S.startKg) + ' kg.' : `Start ${fmtKg(S.startKg)} kg, Wochenmittel ${curW === 0 ? 'der Testwoche' : 'in Woche ' + curW}: ${fmtKg(cur)} kg.`}${left}</p>` +
     `<div class="goalbar"><i style="width:${pos(S.startKg + delta).toFixed(1)}%"></i>${S.goal1 === null ? '' : `<s style="left:${pos(S.goal1).toFixed(1)}%"></s>`}<s style="left:calc(100% - 2.5px)"></s>` +
     `<em class="beg" style="left:0">Start</em>${S.goal1 === null ? '' : `<em style="left:${pos(S.goal1).toFixed(1)}%">${fmtG(S.goal1)} kg</em>`}<em class="end" style="left:100%">${fmtG(S.goal2)} kg</em></div></section>`;
   h += sec('Gewicht', 'Wochenmittel im Zielkorridor', `<div class="chart">${chartSvg(cw)}</div><p class="foot">Die Fläche ist der Korridor von 0,25 bis 0,5 % pro Woche. Jeder Punkt ist ein Wochenmittel. Liegt er darin, stimmt das Essen.</p>`);
   h += secFotos(cw);
-  h += sec('Zwölf Wochen', cw <= 12 ? 'Woche ' + cw + ' von 12' : 'geschafft, Woche ' + cw, `<div class="tl">` +
-    Array.from({length: 12}, (_, j) => `<i class="${j + 1 < cw ? 'past' : (j + 1 === cw ? 'now' : '')}${j === 4 || j === 7 ? ' cut' : ''}"></i>`).join('') + `</div><div class="group">${milestones(cw)}</div>`);
-  h += sec('Bisher', 'seit ' + shortDate(S.start), `<div class="stats"><div class="stat"><b>${kraft}</b><span>Kraft</span></div><div class="stat"><b>${lauf}</b><span>Läufe</span></div><div class="stat"><b>${st}</b><span>Dehn-Tage</span></div><div class="stat"><b>${full}</b><span>volle Wochen</span></div></div>`);
+  h += sec('Zwölf Wochen', cw === 0 ? 'ab ' + dayMonth(S.start) : (cw <= 12 ? 'Woche ' + cw + ' von 12' : 'geschafft, Woche ' + cw), `<div class="tl">` +
+    Array.from({length: 12}, (_, j) => `<i class="${j + 1 < cw ? 'past' : (j + 1 === cw ? 'now' : '')}${j === phases().e1 || j === phases().e2 ? ' cut' : ''}"></i>`).join('') + `</div><div class="group">${milestones(cw)}</div>`);
+  h += sec('Bisher', 'seit ' + shortDate(begin), `<div class="stats"><div class="stat"><b>${kraft}</b><span>Kraft</span></div><div class="stat"><b>${lauf}</b><span>Läufe</span></div><div class="stat"><b>${st}</b><span>Dehn-Tage</span></div><div class="stat"><b>${full}</b><span>volle Wochen</span></div></div>`);
   let tests = `<div class="group"><div class="row field"><label class="rt" for="t-reach"><b>Finger-Boden-Abstand</b></label><input id="t-reach" type="text" inputmode="decimal" autocomplete="off"><span class="unit">cm</span><span></span></div>` +
     `<div class="row field"><label class="rt" for="t-pu"><b>Liegestütze am Stück</b></label><input id="t-pu" type="text" inputmode="numeric" autocomplete="off"><span class="unit">Stück</span><span></span></div></div>` +
     `<div class="pad"><button class="btn soft" data-a="test">Test speichern</button></div>`;
@@ -763,7 +787,9 @@ function vFortschritt() {
   h += sec('Tests', 'alle 4 Wochen', tests);
   const kgRow = (k, label, v) => `<div class="row field"><label class="rt" for="f-${k}"><b>${label}</b></label><input id="f-${k}" type="text" inputmode="decimal" autocomplete="off" value="${v === null ? '' : fmtKg(v)}"><span class="unit">kg</span><button class="btn mini" data-a="setkg" data-k="${k}">Speichern</button></div>`;
   h += sec('Daten', '', `<div class="group">${kgRow('startKg', 'Startgewicht', S.startKg)}${kgRow('goal1', 'Zwischenziel', S.goal1)}${kgRow('goal2', 'Ziel', S.goal2)}` +
-    `<div class="row field" style="grid-template-columns:1fr auto"><label class="rt" for="startdate"><b>Start des Plans</b><small>Der Plan beginnt am Montag der gewählten Woche.</small></label><input id="startdate" type="date" value="${S.start}"></div>` +
+    `<div class="row field" style="grid-template-columns:1fr auto"><label class="rt" for="startdate"><b>Start von Woche 1</b><small>${S.test ? 'Immer ein Montag. Die Woche davor ist Testwoche.' : 'Woche 1 beginnt am Montag der gewählten Woche.'}</small></label><input id="startdate" type="date" value="${S.start}"></div>` +
+    (!S.test && weekNo(k) === 1 ? `<button class="row plain" data-a="testweek"><span class="rt"><b>Diese Woche als Testwoche zählen</b><small>Woche 1 von 12 beginnt dann am nächsten Montag.</small></span><span class="chev"></span></button>` : '') +
+    (S.test && weekNo(k) === 0 ? `<button class="row plain" data-a="testoff"><span class="rt"><b>Testwoche beenden</b><small>Dann zählt schon diese Woche als Woche 1 von 12.</small></span><span class="chev"></span></button>` : '') +
     `<div class="row plain"><label class="rt" for="sound"><b>Signalton bei Timern</b><small>Nur bei eingeschaltetem Bildschirm und wenn das iPhone nicht stumm ist.</small></label><input class="sw" id="sound" type="checkbox" data-c="sound"${S.sound ? ' checked' : ''}></div>` +
     `<button class="row plain" data-a="backup"><span class="rt"><b>Sicherung kopieren</b><small>Alle Einträge als Text in die Zwischenablage, ohne Fotos.</small></span><span class="chev"></span></button>` +
     `<button class="row plain" data-a="restore"><span class="rt"><b>Sicherung einspielen</b><small>Ersetzt die Einträge auf diesem Gerät.</small></span><span class="chev"></span></button></div>` +
@@ -787,12 +813,13 @@ function closeDetail() {
   const el = $('#detail');
   el.hidden = true; el.innerHTML = '';
   if (UI.stale && $('#ov').hidden) render();
+  applyUpdate();
 }
 const dtTop = (title, sub) => `<div class="ov-top"><div><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div><button class="x" data-a="dtx" aria-label="Schließen">${X_ICON}</button></div>`;
 function dtEx(id) {
   const ex = EX[id], stx = STRETCH.find(s => s.id === id), o = ex || stx;
   if (!o) return;
-  const w = S.set ? Math.max(1, weekNo(todayKey())) : 1, kind = ex ? 'k-kraft' : 'k-dehnen';
+  const w = S.set ? curWeek() : 1, kind = ex ? 'k-kraft' : 'k-dehnen';
   const names = ['Ausgangsposition', 'Bewegung', 'Endposition'];
   const box = figBox(id), wide = box[2] / box[3] > 1.2;
   if (wide && box[2] < 100) { box[0] -= (100 - box[2]) / 2; box[2] = 100; }
@@ -824,16 +851,16 @@ function dtRz(id) {
 function dtPh(id) {
   const p = PH.list.find(x => x.id === id);
   if (!p) return;
-  const d = rec(id), w = Math.max(1, weekNo(id));
+  const d = rec(id), w = Math.max(firstWeek(), weekNo(id));
   openDetail(dtTop('Foto', longDate(id)) + `<div class="dt"><img class="pview" src="${esc(PH.url(p))}" alt="Foto vom ${shortDate(id)}">` +
-    `<p class="lead">Woche ${w}${typeof d.kg === 'number' ? ', an dem Tag ' + fmtKg(d.kg) + ' kg' : ''}. Das Foto liegt nur in dieser App.</p>` +
+    `<p class="lead">${wkName(w)}${typeof d.kg === 'number' ? ', an dem Tag ' + fmtKg(d.kg) + ' kg' : ''}. Das Foto liegt nur in dieser App.</p>` +
     (canSharePhoto(p) ? `<div class="pad" style="padding-top:18px"><button class="btn soft" data-a="phshare" data-id="${id}">In Fotos sichern oder teilen</button></div>` : '') +
     `<div class="pad"><button class="btn ghost" data-a="phdel" data-id="${id}">Dieses Foto löschen</button></div></div>`);
 }
 function exportText() {
   const days = {};
   Object.keys(S.days).filter(isKey).sort().forEach(k => { const d = cleanDay(S.days[k]); if (Object.keys(d).length > 1) days[k] = d; });
-  return JSON.stringify({app: 'plus6', v: 1, start: S.start, startKg: S.startKg, goal1: S.goal1, goal2: S.goal2, sound: S.sound, tests: S.tests, shop: S.shop, first: S.first, days});
+  return JSON.stringify({app: 'plus6', v: 1, start: S.start, test: !!S.test, startKg: S.startKg, goal1: S.goal1, goal2: S.goal2, sound: S.sound, tests: S.tests, shop: S.shop, first: S.first, days});
 }
 function dtRestore(text) {
   openDetail(dtTop('Sicherung', '') + `<div class="dt"><h1>${text ? 'Sicherung kopieren' : 'Sicherung einspielen'}</h1>` +
@@ -852,7 +879,7 @@ function restoreFrom(text) {
   S.dirty = Object.keys(days).map(k => 'd-' + k);
   S.live = null;
   editMeta(s => {
-    s.start = o.start; s.startKg = o.startKg; s.set = true; s.sound = o.sound !== false; s.tests = cleanTests(o.tests);
+    s.start = o.start; s.test = !!o.test; s.startKg = o.startKg; s.set = true; s.sound = o.sound !== false; s.tests = cleanTests(o.tests);
     s.goal2 = okKg(o.goal2) ? o.goal2 : 0; s.goal1 = okKg(o.goal1) ? o.goal1 : (okKg(o.goal2) ? null : undefined);
     fixGoals();
     s.shop = Array.isArray(o.shop) ? o.shop.filter(x => typeof x === 'string').slice(0, 60) : [];
@@ -932,7 +959,7 @@ function closeOv() {
   clearInterval(TICK); TICK = 0;
   PL = null; S.live = null; Store.save();
   $('#ov').hidden = true; $('#ov').innerHTML = '';
-  unwake(); render();
+  unwake(); render(); applyUpdate();
 }
 function persistLive() { S.live = PL && PL.t === 'kraft' ? JSON.parse(JSON.stringify(PL)) : null; Store.save(); }
 const ovHead = (title, sub, pct) => `<div class="ov-top"><div><b>${title}</b><span>${sub}</span></div><button class="x" data-a="plx" aria-label="Schließen">${X_ICON}</button></div><div class="bar"><i style="width:${Math.round(pct)}%"></i></div>`;
@@ -950,7 +977,7 @@ const plTotal = () => UNITS[PL.u].reduce((s, id, idx) => s + plSets(idx), 0);
 function startWorkout(u, five) {
   if (!UNITS[u]) return;
   const k = todayKey();
-  PL = {t: 'kraft', day: k, w: Math.max(1, weekNo(k)), u, five: !!five, i: -1, s: 0, log: {}, restEnd: 0, t0: Date.now(), cur: null};
+  PL = {t: 'kraft', day: k, w: curWeek(), u, five: !!five, i: -1, s: 0, log: {}, restEnd: 0, t0: Date.now(), cur: null};
   audioInit(); wake(); openOv(); persistLive(); drawPL();
 }
 function curInit() {
@@ -959,7 +986,7 @@ function curInit() {
   PL.cur = {kg: ex.bw ? 0 : (prev ? prev.kg : (h && typeof h.kg === 'number' ? h.kg : 5)), r: prev ? prev.r : (h && typeof h.r === 'number' ? h.r : ex.lo)};
 }
 function stopLine(id, w, s, sets) {
-  if (w <= 2) return 'Hör auf, wenn noch 3 bis 4 saubere Wiederholungen möglich wären.';
+  if (tw(w) <= 2) return 'Hör auf, wenn noch 3 bis 4 saubere Wiederholungen möglich wären.';
   if (s === sets - 1 && ['pushup', 'row1', 'row2', 'lateral'].includes(id)) return 'Letzter Satz: bis zur letzten sauberen Wiederholung.';
   return 'Hör auf, wenn noch 1 bis 3 saubere Wiederholungen möglich wären.';
 }
@@ -967,7 +994,7 @@ function progressHint(id, hist, w) {
   const ex = EX[id];
   if (!hist) return 'Trag ein, was du geschafft hast. Beim nächsten Mal steht es hier.';
   const base = 'Letztes Mal: ' + setsLine(id, hist) + '.';
-  if (!ex.hi || w <= 2) return base;
+  if (!ex.hi || tw(w) <= 2) return base;
   if (hist.length >= 2 && hist.every(x => Number(x.r) >= ex.hi)) return base + (ex.bw ? ' Obere Zahl geschafft: heute 3 Sekunden ablassen und oben 1 Sekunde halten.' : ' Obere Zahl geschafft: heute kommt die kleinste Scheibe dazu.');
   return base + ` Ziel: ${ex.hi} in jedem Satz, dann kommt Gewicht dazu.`;
 }
@@ -1040,7 +1067,7 @@ function drawStretch() {
     `<button class="btn ghost" data-a="ex" data-id="${part.s.id}">Anleitung ansehen</button></div>`;
 }
 function startRun(kind) {
-  const k = todayKey(), w = Math.max(1, weekNo(k)), segs = runSegs(kind, w);
+  const k = todayKey(), w = curWeek(), segs = runSegs(kind, w);
   PL = {t: 'run', kind, day: k, w, segs, i: 0, durs: segs.map(x => x[1]), base: Date.now(), pausedAt: 0, t0: Date.now()};
   audioInit(); wake(); openOv(); drawPL();
 }
@@ -1083,17 +1110,17 @@ function onTick() {
 
 /* ================= Feedback von Claude (nur in Claude verfügbar) ================= */
 function coachPrompt(w) {
-  const st = weekStats(w), prev = w > 1 ? weekStats(w - 1).kg : S.startKg;
+  const st = weekStats(w), prev = w > firstWeek() ? weekStats(w - 1).kg : S.startKg;
   return 'Du bist Trainingsbegleiter in einer Fitness-App. Antworte auf Deutsch, in du-Form, in höchstens 90 Wörtern, als Fließtext ohne Aufzählung und ohne Emojis. ' +
     'Sei konkret und ehrlich: erst, was gut lief, dann genau eine Sache für die nächste Woche. Kein medizinischer Rat.\n\n' +
     'Plan: 3 Krafteinheiten mit Kurzhanteln, 2 Läufe, täglich 10 Minuten Dehnen. Ziel: plus 150 bis 350 g Körpergewicht pro Woche bei rund 3.000 kcal und mindestens 110 g Eiweiß am Tag. ' +
     'Regeln: nie zweimal hintereinander aussetzen; an vollen Tagen zählt ein 20-Minuten-Kurzprogramm; steigt das Gewicht zwei Wochen zu langsam, kommt ein Snack dazu.\n\n' +
-    `Daten der Woche ${w} (Abschnitt ${phaseOf(w)}): Kraft ${st.kraft} von 3, zusätzlich ${st.mini} Mal nur angefangen (Fünf-Minuten-Regel), Läufe ${st.lauf} von 2, Dehnen an ${st.st} von 7 Tagen, ` +
-    `Essens-Soll an ${st.meals} von 7 Tagen erfüllt, Wochenmittel Gewicht ${st.kg === null ? 'nicht gemessen' : fmtKg(st.kg) + ' kg aus ' + st.n + ' Messungen'}, ` +
+    `Daten ${w === 0 ? 'der Testwoche vor dem eigentlichen Start (sie zählt noch nicht, der Essensplan gilt erst danach)' : 'der Woche ' + w + ' (Abschnitt ' + phaseOf(w) + ')'}: Kraft ${st.kraft} von 3, zusätzlich ${st.mini} Mal nur angefangen (Fünf-Minuten-Regel), Läufe ${st.lauf} von 2, Dehnen an ${st.st} von 7 Tagen, ` +
+    `${w === 0 ? '' : 'Essens-Soll an ' + st.meals + ' von 7 Tagen erfüllt, '}Wochenmittel Gewicht ${st.kg === null ? 'nicht gemessen' : fmtKg(st.kg) + ' kg aus ' + st.n + ' Messungen'}, ` +
     `Vorwoche ${prev === null ? 'nicht gemessen' : fmtKg(prev) + ' kg'}, Startgewicht ${fmtKg(S.startKg)} kg.`;
 }
 async function coach(btn) {
-  const w = UI.week || Math.max(1, weekNo(todayKey()));
+  const w = UI.week === null ? curWeek() : UI.week;
   const show = t => { UI.coach = {w, text: t}; const out = $('#coach-out'); if (out) { out.hidden = false; out.textContent = t; } };
   btn.disabled = true;
   show('Claude schaut sich deine Woche an …');
@@ -1118,8 +1145,8 @@ const ACT = {
     const v = num($('#onb-kg').value), raw = $('#onb-goal').value.trim(), g = raw ? num(raw) : null;
     if (v === null || v < 30 || v > 200) { toast('Bitte dein Gewicht in kg eintragen, zum Beispiel 70,5'); return; }
     if (raw && (g === null || g <= v || g > v + 40)) { toast('Das Ziel muss über deinem Gewicht liegen'); return; }
-    const k = todayKey();
-    editMeta(s => { s.startKg = round1(v); s.goal2 = g === null ? 0 : round1(g); s.goal1 = undefined; fixGoals(); s.start = addDays(k, -dow(k)); s.set = true; });
+    const k = todayKey(), monday = addDays(k, -dow(k)), test = !!UI.onbTest;
+    editMeta(s => { s.startKg = round1(v); s.goal2 = g === null ? 0 : round1(g); s.goal1 = undefined; fixGoals(); s.start = test ? addDays(monday, 7) : monday; s.test = test; s.set = true; });
     edit(k, d => { d.kg = round1(v); });
     UI.tab = 'heute'; render();
   },
@@ -1136,7 +1163,7 @@ const ACT = {
     if (v === null || v < 30 || v > 200) { toast('Bitte ein Gewicht in kg eintragen, zum Beispiel 70,5'); return; }
     edit(todayKey(), d => { d.kg = Math.round(v * 10) / 10; }); render(); toast(fmtKg(v) + ' kg gespeichert');
   },
-  wk: el => { const cw = Math.max(1, weekNo(todayKey())); UI.week = Math.max(1, (UI.week || cw) + Number(el.dataset.d)); render(); },
+  wk: el => { const cw = curWeek(); UI.week = Math.max(firstWeek(), (UI.week === null ? cw : UI.week) + Number(el.dataset.d)); render(); },
   tglk: el => {
     const k = el.dataset.k, u = el.dataset.u, cur = rec(k).k;
     const flip = () => { edit(k, d => { if (d.k) delete d.k; else d.k = {u, manual: 1}; }); render(); };
@@ -1168,13 +1195,36 @@ const ACT = {
     toast({startKg: 'Startgewicht', goal1: 'Zwischenziel', goal2: 'Ziel'}[k] + ' gespeichert');
   },
   adopt: () => {
-    const st = weekStats(1);
+    const st = weekStats(firstWeek());
     if (st.kg === null) return;
     const x = round1(st.kg);
     if (x >= S.goal2) { toast('Das Wochenmittel liegt schon über dem Ziel'); return; }
     editMeta(s => { s.startKg = x; fixGoals(); }); render(); toast('Startgewicht: ' + fmtKg(x) + ' kg');
   },
-  startnow: () => { const k = todayKey(); editMeta(s => { s.start = addDays(k, -dow(k)); }); render(); },
+  startnow: () => { const k = todayKey(); editMeta(s => { s.start = addDays(k, -dow(k)); s.test = false; }); UI.week = null; render(); },
+  /* Macht die laufende Woche zur Testwoche. Die Trainingswoche bleibt dabei dieselbe, nur die Zählung der zwölf Wochen rückt um eine Woche. */
+  testweek: () => {
+    const w = weekNo(todayKey());
+    if (S.test || (w !== 1 && w !== 0)) return;
+    const next = w === 1 ? addDays(S.start, 7) : S.start;
+    sheet('Diese Woche als Testwoche zählen?', `Training und Einträge bleiben. Woche 1 von 12 beginnt dann am ${longDate(next)}, der Essensplan auch.`, [
+      {label: 'Als Testwoche zählen', cls: '', fn: () => { editMeta(s => { s.start = next; s.test = true; }); UI.week = null; render(); toast('Testwoche. Woche 1 beginnt am ' + dayMonth(next) + '.'); }},
+      {label: 'Abbrechen', cls: 'ghost'}
+    ]);
+  },
+  testoff: () => {
+    if (!S.test || weekNo(todayKey()) !== 0) return;
+    sheet('Testwoche beenden?', 'Dann zählt schon diese Woche als Woche 1 von 12, mit Essensplan.', [
+      {label: 'Testwoche behalten', cls: ''},
+      {label: 'Diese Woche ist Woche 1', cls: 'soft', fn: () => { editMeta(s => { s.start = addDays(s.start, -7); s.test = false; }); UI.week = null; render(); toast('Diese Woche zählt als Woche 1.'); }}
+    ]);
+  },
+  onbmode: el => {
+    UI.onbTest = el.dataset.v === '1';
+    document.querySelectorAll('[data-a="onbmode"]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.v === '1') === UI.onbTest)));
+    const h = $('#onb-mode-h');
+    if (h) h.textContent = onbModeText();
+  },
   reset: () => sheet('Alle Einträge löschen?', 'Training, Gewicht, Mahlzeiten und Tests werden entfernt. Fotos bleiben. Das lässt sich nicht rückgängig machen.', [
     {label: 'Behalten', cls: ''},
     {label: 'Alles löschen', cls: 'soft', fn: () => {
@@ -1329,9 +1379,29 @@ function boot(data) {
     window.claude.use('sample').then(s => { CAN.sample = !!s; if (CAN.sample && UI.tab === 'woche') softRender(); }, () => {});
   }
   if (CFG.standalone) {
-    try { if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* ohne Offline-Betrieb */ }
+    try { if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) { navigator.serviceWorker.register('sw.js').catch(() => {}); watchUpdates(); } } catch (e) { /* ohne Offline-Betrieb */ }
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* nicht verfügbar */ }
   }
+}
+/* Aktualisierung: Meldet sich ein neuer Service Worker, liegt eine neue Fassung im Netz. Sie wird geladen, sobald nichts offen ist. */
+function watchUpdates() {
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) { had = true; return; }   // erste Übernahme nach der Installation
+    UI.fresh = true; applyUpdate();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    applyUpdate();
+    navigator.serviceWorker.getRegistration().then(r => { if (r) r.update(); }).catch(() => {});
+  });
+}
+function applyUpdate() {
+  if (!UI.fresh || PL || !$('#ov').hidden || !$('#detail').hidden || document.querySelector('.sheet-bg')) return;
+  const a = document.activeElement;
+  if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && a.type !== 'checkbox') return;
+  UI.fresh = false;
+  location.reload();
 }
 const HOT = window.claude && window.claude.hot;
 if (HOT && HOT.snapshot) HOT.snapshot(() => ({tab: UI.tab}));

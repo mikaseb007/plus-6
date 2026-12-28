@@ -7,6 +7,7 @@ Eine kleine Web-App für einen Zwölf-Wochen-Trainingsplan zum Zunehmen: Krafttr
 - **Training:** geführte Einheiten mit Pausen-Timer, zu jeder Übung eine Anleitung mit Bildreihe
 - **Essen:** Rezepte und Einkaufsliste
 - **Fortschritt:** Gewichtskurve, Wochenfoto, Tests, Sicherung
+- **Testwoche:** auf Wunsch vor Woche 1. Das Training läuft schon nach Plan, der Essensplan und die zwölf Wochen zählen ab dem Montag danach.
 
 ## Auf dem iPhone installieren
 

@@ -180,7 +180,7 @@ main.bare{padding-bottom:0}
 .stat b{display:block;font:800 26px/1 var(--display);font-variant-numeric:tabular-nums}
 .stat span{display:block;font-size:12px;color:var(--ink2);margin-top:4px}
 .stat i{display:block;height:5px;border-radius:3px;background:var(--fill);margin:9px 8px 0;overflow:hidden}
-.stat i u{display:block;height:100%;background:var(--c);border-radius:3px}
+.stat i u{display:block;height:100%;background:var(--c,var(--ink));border-radius:3px}
 
 /* Fortschritt */
 .plus{margin:14px 16px 0;border-radius:28px;padding:18px;background:var(--card)}
@@ -315,7 +315,9 @@ ol.bl{padding-left:38px}
 .onb .note{margin:20px 0 0;color:var(--ink);font-size:15px}
 .onb .note b{display:block}
 .onb .note + .ask{margin-top:14px}
-.onb .inrow + label{margin-top:18px}
+.onb .inrow + label,.onb .hint + label{margin-top:18px}
+.onb .seg{margin:8px 0 0}
+.onb .seg button{min-height:42px;font-size:15px}
 .onb .ask .hint{font-size:14px;margin-top:8px}
 .onb .btn{margin-top:14px}
 .vh{position:fixed;left:-99px;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
