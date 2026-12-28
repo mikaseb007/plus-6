@@ -39,4 +39,12 @@ Quelltext in `src/` bearbeiten, dann:
 node build.js
 ```
 
-Das setzt `index.html`, `manifest.webmanifest` und `sw.js` neu zusammen. Es braucht nur Node, keine weiteren Pakete. Danach alles committen und pushen; GitHub Pages liefert die neue Fassung nach ein bis zwei Minuten aus, die App holt sie beim nächsten Öffnen.
+Das setzt `index.html`, `manifest.webmanifest` und `sw.js` neu zusammen. Es braucht nur Node, keine weiteren Pakete.
+
+GitHub Pages liefert den Zweig `gh-pages` aus. Nach dem Commit deshalb beide Zweige pushen:
+
+```
+git push origin main main:gh-pages
+```
+
+Die neue Fassung ist nach ein paar Minuten online, die App holt sie beim nächsten Öffnen mit Netz.
